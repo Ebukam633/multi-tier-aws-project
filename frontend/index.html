@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DevSecOps Task Manager</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background-color: #0f0f1a;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', Arial, sans-serif;
+            min-height: 100vh;
+        }
+        header {
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            padding: 20px 40px;
+            border-bottom: 2px solid #e94560;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        header h1 { color: #e94560; font-size: 1.8em; }
+        header p { color: #a8a8b3; font-size: 0.9em; }
+        .container { max-width: 800px; margin: 40px auto; padding: 0 20px; }
+        .add-task {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 25px;
+            margin-bottom: 30px;
+            border: 1px solid #0f3460;
+        }
+        .add-task h2 { color: #e94560; margin-bottom: 15px; }
+        input, textarea {
+            width: 100%;
+            background: #0f0f1a;
+            border: 1px solid #0f3460;
+            border-radius: 8px;
+            padding: 12px;
+            color: #e0e0e0;
+            font-size: 1em;
+            margin-bottom: 10px;
+        }
+        input:focus, textarea:focus {
+            outline: none;
+            border-color: #e94560;
+        }
+        button {
+            background: #e94560;
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background 0.2s;
+        }
+        button:hover { background: #c73652; }
+        .tasks { display: flex; flex-direction: column; gap: 12px; }
+        .task-card {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid #0f3460;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            transition: border-color 0.2s;
+        }
+        .task-card:hover { border-color: #e94560; }
+        .task-card.completed { opacity: 0.6; }
+        .task-card.completed .task-title { text-decoration: line-through; }
+        .task-title { font-size: 1.1em; font-weight: bold; margin-bottom: 5px; }
+        .task-desc { color: #a8a8b3; font-size: 0.9em; }
+        .task-date { color: #555; font-size: 0.8em; margin-top: 5px; }
+        .task-actions { display: flex; gap: 8px; }
+        .btn-complete { background: #0f3460; padding: 8px 15px; font-size: 0.85em; }
+        .btn-delete { background: #c0392b; padding: 8px 15px; font-size: 0.85em; }
+        .status-bar {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 15px 25px;
+            margin-bottom: 20px;
+            border: 1px solid #0f3460;
+            display: flex;
+            gap: 30px;
+        }
+        .stat { text-align: center; }
+        .stat-number { font-size: 1.8em; color: #e94560; font-weight: bold; }
+        .stat-label { color: #a8a8b3; font-size: 0.85em; }
+        .empty { text-align: center; color: #555; padding: 40px; }
+        .api-status { font-size: 0.8em; padding: 5px 12px; border-radius: 20px; }
+        .api-online { background: #1a3a1a; color: #4caf50; }
+        .api-offline { background: #3a1a1a; color: #e94560; }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <h1>DevSecOps Task Manager</h1>
+            <p>Built by Chukwuebuka Aghajiuba</p>
+        </div>
+        <span id="apiStatus" class="api-status api-offline">Connecting...</span>
+    </header>
+
+    <div class="container">
+        <div class="status-bar">
+            <div class="stat">
+                <div class="stat-number" id="totalCount">0</div>
+                <div class="stat-label">Total Tasks</div>
+            </div>
+            <div class="stat">
+                <div class="stat-number" id="completedCount">0</div>
+                <div class="stat-label">Completed</div>
+            </div>
+            <div class="stat">
+                <div class="stat-number" id="pendingCount">0</div>
+                <div class="stat-label">Pending</div>
+            </div>
+        </div>
+
+        <div class="add-task">
+            <h2>Add New Task</h2>
+            <input type="text" id="taskTitle" placeholder="Task title..." />
+            <textarea id="taskDesc" rows="2" placeholder="Description (optional)..."></textarea>
+            <button onclick="addTask()">Add Task</button>
+        </div>
+
+        <div class="tasks" id="taskList">
+            <div class="empty">Loading tasks...</div>
+        </div>
+    </div>
+
+    <script>
+        const API = window.location.hostname === 'localhost'
+            ? 'http://localhost:5000'
+            : 'http://aa54cca1d0bf048b3895bf2739b85c5a-1066098888.us-east-1.elb.amazonaws.com:5000';  // in production, nginx proxies /api to backend
+
+        async function loadTasks() {
+            try {
+                const res = await fetch(`${API}/api/tasks`);
+                const data = await res.json();
+                renderTasks(data.tasks);
+                updateStats(data.tasks);
+                document.getElementById('apiStatus').textContent = 'API Online';
+                document.getElementById('apiStatus').className = 'api-status api-online';
+            } catch (e) {
+                document.getElementById('taskList').innerHTML = '<div class="empty">Could not connect to API</div>';
+                document.getElementById('apiStatus').textContent = 'API Offline';
+            }
+        }
+
+        function renderTasks(tasks) {
+            const list = document.getElementById('taskList');
+            if (!tasks || tasks.length === 0) {
+                list.innerHTML = '<div class="empty">No tasks yet — add one above</div>';
+                return;
+            }
+            list.innerHTML = tasks.map(task => `
+                <div class="task-card ${task.completed ? 'completed' : ''}">
+                    <div>
+                        <div class="task-title">${task.title}</div>
+                        ${task.description ? `<div class="task-desc">${task.description}</div>` : ''}
+                        <div class="task-date">${new Date(task.created_at).toLocaleString()}</div>
+                    </div>
+                    <div class="task-actions">
+                        <button class="btn-complete" onclick="toggleTask(${task.id}, ${!task.completed})">
+                            ${task.completed ? 'Undo' : 'Done'}
+                        </button>
+                        <button class="btn-delete" onclick="deleteTask(${task.id})">Delete</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function updateStats(tasks) {
+            const completed = tasks.filter(t => t.completed).length;
+            document.getElementById('totalCount').textContent = tasks.length;
+            document.getElementById('completedCount').textContent = completed;
+            document.getElementById('pendingCount').textContent = tasks.length - completed;
+        }
+
+        async function addTask() {
+            const title = document.getElementById('taskTitle').value.trim();
+            if (!title) return alert('Please enter a task title');
+            await fetch(`${API}/api/tasks`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title,
+                    description: document.getElementById('taskDesc').value
+                })
+            });
+            document.getElementById('taskTitle').value = '';
+            document.getElementById('taskDesc').value = '';
+            loadTasks();
+        }
+
+        async function toggleTask(id, completed) {
+            await fetch(`${API}/api/tasks/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ completed })
+            });
+            loadTasks();
+        }
+
+        async function deleteTask(id) {
+            if (!confirm('Delete this task?')) return;
+            await fetch(`${API}/api/tasks/${id}`, { method: 'DELETE' });
+            loadTasks();
+        }
+
+        loadTasks();
+        setInterval(loadTasks, 30000);
+    </script>
+</body>
+</html>
